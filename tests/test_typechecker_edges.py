@@ -276,3 +276,71 @@ def test_check_type_creates_default_ctx():
     """check_type works without explicit ctx."""
     assert check_type(42, int)
     assert not check_type("hi", int)
+
+
+# --- Generators / iterators are not consumed by decompose ---
+
+
+def test_iterator_not_consumed_by_parameterized_generics():
+    from typing import Dict, Iterable, Iterator, List, Tuple
+
+    g1 = (x for x in [1, 2, 3])
+    assert check_type(g1, Iterator[int])
+    assert list(g1) == [1, 2, 3]
+
+    g2 = (x for x in [1, 2, 3])
+    assert check_type(g2, Iterable[int])
+    assert list(g2) == [1, 2, 3]
+
+    g3 = iter([1, 2, 3])
+    assert check_type(g3, List[int])
+    assert list(g3) == [1, 2, 3]
+
+    g4 = (x for x in [1, 2])
+    assert check_type(g4, Tuple[int, int])
+    assert list(g4) == [1, 2]
+
+    g5 = (x for x in ["a", "b"])
+    assert check_type(g5, Dict[str, int])
+    assert list(g5) == ["a", "b"]
+
+
+# --- Annotated wrapping Union / Optional / PEP 604 unions ---
+
+
+def test_annotated_union_and_optional():
+    from typing import List, Optional, Union
+
+    assert check_type(1, Annotated[Union[int, float], "meta"])
+    assert check_type(1.5, Annotated[Union[int, float], "meta"])
+    assert not check_type("bad", Annotated[Union[int, float], "meta"])
+
+    assert check_type(None, Annotated[Optional[int], "meta"])
+    assert check_type(42, Annotated[Optional[int], "meta"])
+    assert not check_type("bad", Annotated[Optional[int], "meta"])
+
+    assert check_type("ok", Annotated[int | str, "meta"])
+    assert check_type(1, Annotated[int | str, "meta"])
+    assert not check_type([1, 2], Annotated[int | str, "meta"])
+
+    assert check_type([1, 2], Annotated[Union[List[int], str], "meta"])
+    assert not check_type(["bad"], Annotated[Union[List[int], str], "meta"])
+
+
+def test_annotated_union_with_strict():
+    from typing import List, Optional, Union
+
+    assert check_type(None, Annotated[Optional[int], Strict()])
+    assert check_type(42, Annotated[Optional[int], Strict()])
+    assert not check_type(True, Annotated[Optional[int], Strict()])
+    assert not check_type("42", Annotated[Optional[int], Strict()])
+
+    assert check_type(1, Annotated[Union[int, float], Strict()])
+    assert check_type(1.5, Annotated[Union[int, float], Strict()])
+    assert not check_type(True, Annotated[Union[int, float], Strict()])
+    assert not check_type("1", Annotated[Union[int, float], Strict()])
+
+    assert check_type([1, 2], Annotated[Union[List[int], str], Strict()])
+    assert check_type("ok", Annotated[Union[List[int], str], Strict()])
+    assert not check_type(["bad"], Annotated[Union[List[int], str], Strict()])
+    assert not check_type(123, Annotated[Union[List[int], str], Strict()])
