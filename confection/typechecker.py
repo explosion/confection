@@ -147,13 +147,29 @@ def get_annot_branches(annotation: Any) -> Tuple[Any, ...]:
     """
     origin = get_origin(annotation)
 
+    # Annotated[Union[X, Y], meta...] -> preserve metadata on each union branch
+    if origin is Annotated:
+        args = get_args(annotation)
+        inner, metadata = args[0], args[1:]
+        inner_branches = get_annot_branches(inner)
+        if len(inner_branches) > 1 or inner_branches[0] is not inner:
+            return tuple(
+                Annotated.__class_getitem__((branch, *metadata))
+                for branch in inner_branches
+            )
+        return (annotation,)
+
     # Union[X, Y] and Optional[X] (which is Union[X, None])
     if origin is Union:
-        return get_args(annotation)
+        return tuple(
+            sub for branch in get_args(annotation) for sub in get_annot_branches(branch)
+        )
 
     # types.UnionType handles X | Y syntax (Python 3.10+)
     if origin is types.UnionType or isinstance(annotation, types.UnionType):
-        return get_args(annotation)
+        return tuple(
+            sub for branch in get_args(annotation) for sub in get_annot_branches(branch)
+        )
 
     return (annotation,)
 
@@ -369,7 +385,7 @@ def _has_strict_metadata(metadata: Tuple[Any, ...]) -> bool:
     return any(getattr(m, "strict", False) for m in metadata if hasattr(m, "strict"))
 
 
-def _strict_match(value: Any, inner_type: type) -> bool:
+def _strict_match(value: Any, inner_type: Any) -> bool:
     """Exact type match for ``Annotated[X, Strict()]``.
 
     Unlike the normal coercion rules, strict matching requires
@@ -383,6 +399,12 @@ def _strict_match(value: Any, inner_type: type) -> bool:
         return type(value) is str
     if inner_type is bool:
         return type(value) is bool
+    if (
+        inner_type is Any
+        or get_origin(inner_type) is not None
+        or not isinstance(inner_type, type)
+    ):
+        return outer_match(value, inner_type)
     return isinstance(value, inner_type)
 
 
@@ -482,6 +504,12 @@ def decompose(value: Any, annotation: Any, ctx: Ctx) -> Iterator[Tuple[Any, Any,
     over fields.  ``outer_match`` has already confirmed the top-level
     match, so we only need to check the children here.
     """
+    # Generators / iterators pass through without consumption (matches outer_match)
+    if isinstance(value, (GeneratorType, collections.abc.Iterator)) and not isinstance(
+        value, (str, bytes)
+    ):
+        return
+
     # Annotated[T, ...] — unwrap
     if get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
