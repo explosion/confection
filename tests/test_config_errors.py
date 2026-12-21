@@ -167,3 +167,15 @@ def test_string_interpolation_unwraps_json_strings():
         interpolate=True,
     )
     assert result["b"]["y"] == "hello world"
+
+
+def test_subsection_declared_before_parent():
+    """A subsection may appear before its parent section in the file."""
+    result = Config().from_str("[a.b]\nx = 1\n\n[a]\ny = 2", interpolate=False)
+    assert result["a"]["y"] == 2
+    assert result["a"]["b"]["x"] == 1
+    result = Config().from_str(
+        "[a.b.c]\nx = 1\n\n[a]\ny = 2\n\n[a.b]\nz = 3", interpolate=False
+    )
+    assert result["a"]["b"]["c"]["x"] == 1
+    assert result["a"]["b"]["z"] == 3
