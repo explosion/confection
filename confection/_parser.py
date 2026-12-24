@@ -383,9 +383,17 @@ class _CustomInterpolation(ExtendedInterpolation):
                     ) from None
                 if "$" in v:
                     new_map = dict(parser.items(sect, raw=True))
-                    self.interpolate(parser, opt, accum, v, sect, new_map, depth + 1)
-                else:
-                    accum.append(v)
+                    # Resolve the referenced expression before inserting it into
+                    # its caller, so its JSON quotes aren't mixed into a
+                    # surrounding string or container.
+                    nested: List[str] = []
+                    self.interpolate(parser, opt, nested, v, sect, new_map, depth + 1)
+                    v = (
+                        nested[0]
+                        if len(nested) == 1
+                        else "".join(self._coerce_for_string_context(p) for p in nested)
+                    )
+                accum.append(v)
             else:
                 err = "'$' must be followed by '$' or '{', found: %r" % (rest,)
                 raise InterpolationSyntaxError(option, section, err)
