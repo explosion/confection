@@ -167,3 +167,49 @@ def test_string_interpolation_unwraps_json_strings():
         interpolate=True,
     )
     assert result["b"]["y"] == "hello world"
+
+
+@pytest.mark.parametrize("load_method", ["direct", "deferred", "overrides"])
+def test_nested_string_interpolation_in_json(load_method):
+    """Nested variables in a command must not break its surrounding JSON."""
+    config = Config(
+        {
+            "vars": {
+                "vars-level-1": {
+                    "var-1-1": "var-1-1",
+                    "var-1-2": "prefix-${vars.vars-level-1.var-1-1}-suffix",
+                }
+            },
+            "project": {
+                "commands": [
+                    {
+                        "name": "test",
+                        "script": ['echo "Hello ${vars.vars-level-1.var-1-2}"'],
+                    }
+                ]
+            },
+        }
+    )
+    text = config.to_str()
+    if load_method == "deferred":
+        result = Config().from_str(text, interpolate=False).interpolate()
+    elif load_method == "overrides":
+        result = Config().from_str(
+            text, overrides={"vars.vars-level-1.var-1-1": "var-1-1"}
+        )
+    else:
+        result = Config().from_str(text)
+    assert result["project"]["commands"] == [
+        {"name": "test", "script": ['echo "Hello prefix-var-1-1-suffix"']}
+    ]
+
+
+@pytest.mark.parametrize("value", ["001", 1, True, None, ["001", 2], {"x": 1}])
+def test_nested_bare_reference_preserves_type(value):
+    """An alias chain without surrounding text preserves the referenced type."""
+    config = Config(
+        {"a": {"value": value, "alias": "${a.value}", "nested": "${a.alias}"}}
+    )
+    result = Config().from_str(config.to_str())
+    assert result["a"]["nested"] == value
+    assert type(result["a"]["nested"]) is type(value)
