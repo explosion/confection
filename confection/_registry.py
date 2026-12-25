@@ -446,14 +446,13 @@ def apply_overrides(
         err = [{"loc": path, "msg": err_msg}]
         node = output
         for subkey in path[:-1]:
-            if (
-                not isinstance(node, dict) or subkey not in node
-            ):  # pragma: no cover -- overrides validated in _parser
-                raise ConfigValidationError(
-                    errors=err, title=err_title
-                )  # pragma: no cover
+            child = node.get(subkey)
+            if not isinstance(child, dict):
+                raise ConfigValidationError(errors=err, title=err_title)
+            # Copy only the mappings we descend into, not other config values.
+            node[subkey] = dict(child)
             node = node[subkey]
-        if path[-1] not in node:  # pragma: no cover
-            raise ConfigValidationError(errors=err, title=err_title)  # pragma: no cover
-        node[path[-1]] = value  # pragma: no cover
+        if path[-1] not in node:
+            raise ConfigValidationError(errors=err, title=err_title)
+        node[path[-1]] = value
     return output

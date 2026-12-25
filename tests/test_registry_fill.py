@@ -197,6 +197,50 @@ learn_rate = 0.01
     assert filled["optimizer"]["beta1"] == 0.9
 
 
+@pytest.mark.parametrize("method", [_test_registry.fill, _test_registry.resolve])
+def test_registry_overrides_do_not_mutate_input(method):
+    config = Config({"training": {"optimizer": {"learn_rate": 0.01, "beta1": 0.9}}})
+
+    overridden = method(
+        config,
+        overrides={
+            "training.optimizer.learn_rate": 0.1,
+            "training.optimizer.beta1": 0.8,
+        },
+    )
+
+    assert overridden["training"]["optimizer"] == {"learn_rate": 0.1, "beta1": 0.8}
+    assert method(config)["training"]["optimizer"] == {"learn_rate": 0.01, "beta1": 0.9}
+
+
+def test_fill_nested_override_does_not_mutate_supplied_override_value():
+    config = {"training": {"optimizer": {"learn_rate": 0.01}}}
+    optimizer = {"learn_rate": 0.1}
+
+    filled = _test_registry.fill(
+        config,
+        overrides={
+            "training.optimizer": optimizer,
+            "training.optimizer.learn_rate": 0.2,
+        },
+    )
+
+    assert filled["training"]["optimizer"] == {"learn_rate": 0.2}
+    assert optimizer == {"learn_rate": 0.1}
+    assert config == {"training": {"optimizer": {"learn_rate": 0.01}}}
+
+
+def test_fill_invalid_override_does_not_apply_earlier_override_to_input():
+    config = {"training": {"learn_rate": 0.01}}
+
+    with pytest.raises(ConfigValidationError, match="Error parsing config overrides"):
+        _test_registry.fill(
+            config, overrides={"training.learn_rate": 0.1, "training.unknown": 1}
+        )
+
+    assert config == {"training": {"learn_rate": 0.01}}
+
+
 def test_fill_promise_rejects_extra_args():
     """Extra args not in the function signature should be rejected."""
     config = Config(
