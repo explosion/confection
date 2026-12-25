@@ -6,7 +6,7 @@ import pytest
 
 from confection import Config
 from confection._errors import ConfigValidationError
-from confection.validation import Schema
+from confection.validation import Field, Schema
 
 
 class TrainingSchema(Schema):
@@ -52,6 +52,37 @@ def test_fill_defaults_returns_self():
     config = Config({"training": {"patience": 10}})
     result = config.fill_defaults(FullSchema)
     assert result is config
+
+
+def test_fill_defaults_preserves_explicit_aliases():
+    class AliasedTraining(Schema):
+        model_config = {"extra": "forbid"}
+        learning_rate: float = Field(0.01, alias="lr")
+
+    config = Config({"lr": 0.25, "extra": True})
+    config.fill_defaults(AliasedTraining).validate(AliasedTraining)
+    assert config == {"lr": 0.25}
+
+    defaults = Config().fill_defaults(AliasedTraining).validate(AliasedTraining)
+    assert defaults == {"lr": 0.01}
+
+
+def test_fill_defaults_uses_nested_aliases_and_generated_names():
+    class AliasedTraining(Schema):
+        model_config = {
+            "extra": "forbid",
+            "alias_generator": str.upper,
+        }
+        learning_rate: float = Field(0.01, alias="lr")
+        batch_size: int = 16
+
+    class AliasedPipeline(Schema):
+        model_config = {"extra": "forbid"}
+        training: AliasedTraining = Field(alias="training-config")
+
+    config = Config({"training-config": {"lr": 0.25, "extra": True}})
+    config.fill_defaults(AliasedPipeline).validate(AliasedPipeline)
+    assert config == {"training-config": {"lr": 0.25, "BATCH_SIZE": 16}}
 
 
 # -- validate --

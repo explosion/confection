@@ -102,25 +102,7 @@ class Config(dict):
         """Fill in missing values from schema defaults and remove extra
         fields if the schema forbids them. Modifies in place and returns self.
         """
-        schema = ensure_schema(schema)
-        extra = schema.model_config.get("extra", "allow")
-        # Fill defaults
-        for name, field in schema.model_fields.items():
-            if name not in self and not field.is_required():
-                self[name] = field.default
-            elif name in self and isinstance(self[name], dict):
-                field_schema = field.annotation
-                if isinstance(field_schema, type) and hasattr(
-                    field_schema, "model_fields"
-                ):
-                    sub_schema = ensure_schema(field_schema)
-                    _fill_defaults_recursive(self[name], sub_schema)
-        # Strip extras
-        if extra == "forbid":
-            known = set(schema.model_fields.keys())
-            for key in list(self.keys()):
-                if key not in known:
-                    del self[key]
+        _fill_defaults_recursive(self, ensure_schema(schema))
         return self
 
     def from_str(
@@ -187,7 +169,15 @@ class Config(dict):
 def _fill_defaults_recursive(data, schema):
     """Fill defaults and strip extras recursively for nested schemas."""
     extra = schema.model_config.get("extra", "allow")
+    alias_gen = schema.model_config.get("alias_generator")
+    known = set()
     for name, field in schema.model_fields.items():
+        # Use the same config keys as schema validation.
+        if field.alias is not None:
+            name = field.alias
+        elif alias_gen:
+            name = alias_gen(name)
+        known.add(name)
         if name not in data and not field.is_required():
             data[name] = field.default
         elif name in data and isinstance(data[name], dict):
@@ -195,8 +185,7 @@ def _fill_defaults_recursive(data, schema):
             if isinstance(field_schema, type) and hasattr(field_schema, "model_fields"):
                 _fill_defaults_recursive(data[name], ensure_schema(field_schema))
     if extra == "forbid":
-        known = set(schema.model_fields.keys())
-        for key in list(data.keys()):
+        for key in list(data):
             if key not in known:
                 del data[key]
 
